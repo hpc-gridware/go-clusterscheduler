@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
 
@@ -100,6 +101,12 @@ const (
 	// msgAccessListNotExist is MSG_SGETEXT_DOESNOTEXIST_SS with "access
 	// list" (-su prints one such line per missing set).
 	msgAccessListNotExist = `denied: access list "%s" does not exist`
+	// msgHostConfigurationNotDefined is MSG_ANSWER_CONFIGXNOTDEFINED_S
+	// (-sconf, one line per host without a configuration).
+	msgHostConfigurationNotDefined = "configuration %s not defined"
+	// msgCantResolveHost is the start of MSG_SGETEXT_CANTRESOLVEHOST_S and
+	// _SS (-sconf, one line per host whose name does not resolve).
+	msgCantResolveHost = `can't resolve hostname "%s"`
 )
 
 // maxNameInMessage is the precision of the scheduler's SFN and SFQ
@@ -321,6 +328,124 @@ func (c *CommandLineQConf) ShowAllHostGroupsResolvedContext(ctx context.Context,
 		}
 	}
 	return resolved, nil
+}
+
+// maxHostsPerSconf bounds one "qconf -sconf h1,h2,..." call in hosts. qconf
+// asks qmaster once per host, so a call runs longer the more hosts it
+// names, and each call has the configured Timeout: 250 hosts keep a call
+// short on a busy qmaster (0.2 s on an idle 9.1.6 qmaster).
+const maxHostsPerSconf = 250
+
+// ShowAllHostConfigurationsContext returns the configuration of every host
+// that has one ("qconf -sconfl", then "qconf -sconf h1,h2,..." per
+// maxHostsPerSconf hosts and maxListArgument bytes): 3 qconf processes for
+// 500 hosts instead of 501. Each struct is the one ShowHostConfiguration
+// returns for the host. No host configuration is an empty list.
+//
+// One call answers one "#<host>:" block per host it finds. A host whose
+// configuration was deleted after the list call, or whose name no longer
+// resolves, is left out: qconf prints the other blocks, one line per such
+// host on stderr, and exits 1 (live on 9.1.6). Any other failure, or a
+// call that did not exit on its own (timeout, cancel), fails the read.
+func (c *CommandLineQConf) ShowAllHostConfigurationsContext(ctx context.Context, env []string) ([]HostConfiguration, error) {
+	names, err := c.listContext(ctx, env, "-sconfl", "config")
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return []HostConfiguration{}, nil
+	}
+	if err := validate.Enforce(validateHostListElements("host configuration", names)); err != nil {
+		return nil, err
+	}
+	cfgs := make([]HostConfiguration, 0, len(names))
+	for _, chunk := range chunkHostNames(names) {
+		stdout, stderr, err := c.runContext(ctx, env, "-sconf", strings.Join(chunk, ","))
+		switch {
+		case err != nil && (ctx.Err() != nil || !exitedWith(err, 1) || !onlyMissingHostConfigurations(stderr, chunk)):
+			return nil, err
+		case err == nil && strings.TrimSpace(stdout) == "":
+			return nil, fmt.Errorf("qconf -sconf %s: exit 0 without output", chunk[0])
+		}
+		cfgs = append(cfgs, parseHostConfigurations(stdout)...)
+	}
+	return cfgs, nil
+}
+
+// chunkHostNames is chunkNames with at most maxHostsPerSconf names a chunk.
+func chunkHostNames(names []string) [][]string {
+	var chunks [][]string
+	for _, chunk := range chunkNames(names, maxListArgument) {
+		for len(chunk) > maxHostsPerSconf {
+			chunks = append(chunks, chunk[:maxHostsPerSconf])
+			chunk = chunk[maxHostsPerSconf:]
+		}
+		chunks = append(chunks, chunk)
+	}
+	return chunks
+}
+
+// onlyMissingHostConfigurations reports whether stderr holds nothing but
+// -sconf's per-host answers for hosts of the call: one without a
+// configuration (msgHostConfigurationNotDefined) or one that does not
+// resolve (msgCantResolveHost). Such answers leave the other hosts' blocks
+// good; a line for any other host or any other text does not.
+func onlyMissingHostConfigurations(stderr string, hosts []string) bool {
+	lines := splitWithoutEmptyLines(stderr, "\n")
+	if len(lines) == 0 {
+		return false
+	}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		missing := false
+		for _, host := range hosts {
+			name := nameInMessage(host)
+			if line == fmt.Sprintf(msgHostConfigurationNotDefined, name) ||
+				strings.HasPrefix(line, fmt.Sprintf(msgCantResolveHost, name)) {
+				missing = true
+				break
+			}
+		}
+		if !missing {
+			return false
+		}
+	}
+	return true
+}
+
+// exitedWith reports whether err is a command that ran to its end and
+// exited with code: not one cut by a time limit or killed by a signal.
+func exitedWith(err error, code int) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == code
+}
+
+// parseHostConfigurations reads "qconf -sconf h1,h2,..." output: one
+// "#<host>:" header per host, its lines up to the next header. Text before
+// the first header is left out.
+func parseHostConfigurations(output string) []HostConfiguration {
+	var cfgs []HostConfiguration
+	host := ""
+	var block []string
+	flush := func() {
+		if host != "" {
+			cfgs = append(cfgs, parseHostConfiguration(host, block))
+		}
+	}
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") && strings.HasSuffix(trimmed, ":") && len(trimmed) > 2 {
+			flush()
+			host, block = trimmed[1:len(trimmed)-1], nil
+			continue
+		}
+		block = append(block, line)
+	}
+	flush()
+	return cfgs
 }
 
 // ShowManagersContext returns the manager list ("qconf -sm").

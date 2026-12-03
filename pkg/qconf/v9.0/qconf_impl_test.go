@@ -2149,6 +2149,11 @@ usage: qhost [options]`
 		It("should modify with an empty configuration", func() {
 			err = qc.ModifySchedulerConfig(qconf.SchedulerConfig{})
 			Expect(err).To(BeNil())
+
+			// Not 0: that stops the scheduler until qmaster restarts.
+			cfg, err := qc.ShowSchedulerConfiguration()
+			Expect(err).To(BeNil())
+			Expect(cfg.ScheduleInterval).To(Equal("0:0:15"))
 		})
 
 	})

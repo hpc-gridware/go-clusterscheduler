@@ -1,0 +1,14 @@
+#master:
+mailer                       /bin/mail
+xterm                        /usr/bin/X11/xterm
+
+
+#sim10:
+execd_params                 KEEP_ACTIVE=TRUE,S_DESCRIPTORS=4096,PROLOG_PATH=/shared/site/scripts/prolog/very/long/directory/for/testing/value/cut/a
+
+
+
+
+#sim3:
+execd_params                 KEEP_ACTIVE=TRUE,S_DESCRIPTORS=4096,ENABLE_ADDGRP_KILL=TRUE
+

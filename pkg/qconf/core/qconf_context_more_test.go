@@ -746,6 +746,173 @@ esac`)
 		})
 	})
 
+	Describe("every host configuration", func() {
+		// hostsQconf answers -sconfl with names, a multi-host -sconf with
+		// the blocks of the hosts asked for from src (and the given stderr
+		// and exit code when it is not empty), and a single-host -sconf the
+		// way ShowHostConfiguration reads it.
+		hostsQconf := func(names, src, stderr string, rc int) (exe, log string) {
+			return loggingQconf(`blocks() { echo "$1" | tr ',' '\n' | while read -r h; do awk -v h="#$h:" '$0==h{p=1;print;next} /^#/{p=0} p' ` + src + `; done; }
+case "$1" in
+-sconfl) printf '` + names + `' ;;
+-sconf) blocks "$2"; case "$2" in *,*) ` + fmt.Sprintf("printf '%s' >&2; exit %d", stderr, rc) + ` ;; esac ;;
+*) echo "unexpected $*" >&2; exit 2 ;;
+esac`)
+		}
+		live := filepath.Join("testdata", "qconf-sconf-hosts-9.1.6.txt")
+
+		It("reads all hosts with one -sconfl and one -sconf, leaving out hosts that are gone (live 9.1.6 answer)", func() {
+			abs, err := filepath.Abs(live)
+			Expect(err).NotTo(HaveOccurred())
+			exe, log := hostsQconf(`master\nsim10\ngone1\nlocalhost\nsim3\n`, abs,
+				`can'"'"'t resolve hostname "gone1": can'"'"'t resolve host name\nconfiguration localhost not defined\n`, 1)
+			c := contextQconf(exe, 0)
+			cfgs, err := c.ShowAllHostConfigurationsContext(context.Background(), nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(argvLines(log)).To(Equal([]string{"-sconfl", "-sconf master,sim10,gone1,localhost,sim3"}))
+			Expect(cfgs).To(HaveLen(3))
+			Expect(cfgs[0].Name).To(Equal("master"))
+			Expect(*cfgs[0].Mailer).To(Equal("/bin/mail"))
+			Expect(cfgs[1].ExecdParams).To(Equal([]string{"KEEP_ACTIVE=TRUE,S_DESCRIPTORS=4096," +
+				"PROLOG_PATH=/shared/site/scripts/prolog/very/long/directory/for/testing/value/cut/a"}))
+			Expect(cfgs[2].Name).To(Equal("sim3"))
+			for _, cfg := range cfgs {
+				one, err := c.ShowHostConfiguration(cfg.Name)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cfg).To(Equal(one), "the same struct as a single-host read of "+cfg.Name)
+			}
+		})
+
+		It("gives every field, an unknown one included, as a single-host read does", func() {
+			src := filepath.Join(GinkgoT().TempDir(), "sconf.txt")
+			Expect(os.WriteFile(src, []byte(`#a:
+execd_spool_dir              /var/spool/a
+mailer                       /bin/mail
+xterm                        /usr/bin/xterm
+load_sensor                  /opt/ls1,/opt/ls2
+prolog                       root@/opt/prolog.sh
+epilog                       /opt/epilog.sh
+shell_start_mode             unix_behavior
+login_shells                 sh,bash
+load_report_time             00:00:40
+set_token_cmd                none
+pag_cmd                      none
+token_extend_time            none
+shepherd_cmd                 none
+execd_params                 KEEP_ACTIVE=TRUE
+execd_params                 S_DESCRIPTORS=4096
+reporting_params             accounting=true
+gid_range                    20000-20100
+qlogin_daemon                builtin
+qlogin_command               builtin
+rsh_daemon                   builtin
+rsh_command                  builtin
+rlogin_daemon                builtin
+rlogin_command               builtin
+reschedule_unknown           00:05:00
+libjvm_path                  /usr/lib/jvm/libjvm.so
+additional_jvm_args          -Xmx256m
+future_parameter             some value
+
+#b:
+mailer                       /bin/mail
+`), 0o644)).To(Succeed())
+			exe, _ := hostsQconf(`a\nb\n`, src, "", 0)
+			c := contextQconf(exe, 0)
+			cfgs, err := c.ShowAllHostConfigurationsContext(context.Background(), nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cfgs).To(HaveLen(2))
+			Expect(cfgs[0].ExtraFields).To(HaveKeyWithValue("future_parameter", "some value"))
+			Expect(cfgs[0].ExecdParams).To(Equal([]string{"KEEP_ACTIVE=TRUE", "S_DESCRIPTORS=4096"}))
+			for _, cfg := range cfgs {
+				one, err := c.ShowHostConfiguration(cfg.Name)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cfg).To(Equal(one))
+			}
+		})
+
+		It("answers no host configuration with an empty list", func() {
+			cfgs, err := noneDefinedQconf("config").ShowAllHostConfigurationsContext(context.Background(), nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cfgs).NotTo(BeNil())
+			Expect(cfgs).To(BeEmpty())
+		})
+
+		It("fails on any other stderr, on a line for a host it did not ask for, on any exit code but 1, and on exit 0 without output", func() {
+			src := filepath.Join(GinkgoT().TempDir(), "sconf.txt")
+			Expect(os.WriteFile(src, []byte("#a:\nmailer /bin/mail\n"), 0o644)).To(Succeed())
+			empty := filepath.Join(GinkgoT().TempDir(), "empty.txt")
+			Expect(os.WriteFile(empty, nil, 0o644)).To(Succeed())
+			for _, tc := range []struct {
+				src, stderr string
+				rc          int
+			}{
+				{src, `configuration b not defined\nerror: commlib error: got select error\n`, 1},
+				{src, `configuration b not defined\n`, 2},
+				{src, `configuration other not defined\n`, 1},
+				{src, `can'"'"'t resolve hostname "other": can'"'"'t resolve host name\n`, 1},
+				{src, ``, 1},
+				{empty, ``, 0},
+			} {
+				exe, _ := hostsQconf(`a\nb\n`, tc.src, tc.stderr, tc.rc)
+				_, err := contextQconf(exe, 0).ShowAllHostConfigurationsContext(context.Background(), nil)
+				Expect(err).To(HaveOccurred(), fmt.Sprintf("stderr %q, exit %d", tc.stderr, tc.rc))
+			}
+		})
+
+		It("fails, not a partial answer, when a call is cut by its time limit after a missing-host line", func() {
+			exe, _ := loggingQconf(`case "$1" in
+-sconfl) printf 'a\nb\n' ;;
+*) printf '#a:\nmailer /bin/mail\n'; echo "configuration b not defined" >&2; sleep 30 ;;
+esac`)
+			_, err := contextQconf(exe, 300*time.Millisecond).ShowAllHostConfigurationsContext(context.Background(), nil)
+			Expect(err).To(MatchError(context.DeadlineExceeded))
+		})
+
+		It("asks for 600 hosts in three -sconf calls of at most 250 hosts", func() {
+			var names []string
+			for i := 0; i < 600; i++ {
+				names = append(names, fmt.Sprintf("node%03d", i))
+			}
+			list := filepath.Join(GinkgoT().TempDir(), "sconfl.txt")
+			Expect(os.WriteFile(list, []byte(strings.Join(names, "\n")+"\n"), 0o644)).To(Succeed())
+			exe, log := loggingQconf(`case "$1" in
+-sconfl) cat ` + list + ` ;;
+-sconf) echo "$2" | tr ',' '\n' | while read -r h; do printf '#%s:\nmailer /bin/mail\n\n' "$h"; done ;;
+esac`)
+			cfgs, err := contextQconf(exe, 0).ShowAllHostConfigurationsContext(context.Background(), nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cfgs).To(HaveLen(600))
+			Expect(cfgs[599].Name).To(Equal("node599"))
+			calls := argvLines(log)[1:]
+			Expect(calls).To(HaveLen(3))
+			for _, call := range calls {
+				Expect(strings.Count(call, ",") + 1).To(BeNumerically("<=", 250))
+			}
+		})
+	})
+
+	Describe("writing the scheduler configuration", func() {
+		// written runs ModifySchedulerConfig against a fake qconf and
+		// returns the file it was given for -Msconf.
+		written := func(cfg core.SchedulerConfig) string {
+			copied := filepath.Join(GinkgoT().TempDir(), "sconf.txt")
+			exe := fakeQconf(`[ "$1" = "-Msconf" ] && cp "$2" ` + copied)
+			Expect(contextQconf(exe, 0).ModifySchedulerConfig(cfg)).To(Succeed())
+			data, err := os.ReadFile(copied)
+			Expect(err).NotTo(HaveOccurred())
+			return string(data)
+		}
+
+		It("writes an empty schedule_interval as 0:0:15, never as 0, which stops the scheduler", func() {
+			Expect(written(core.SchedulerConfig{})).To(MatchRegexp(`(?m)^schedule_interval 0:0:15$`))
+		})
+
+		It("keeps a given schedule_interval", func() {
+			Expect(written(core.SchedulerConfig{ScheduleInterval: "0:0:10"})).To(MatchRegexp(`(?m)^schedule_interval 0:0:10$`))
+		})
+	})
+
 	Describe("version under the caller's context", func() {
 		It("runs -help with the given environment instead of the process environment", func() {
 			GinkgoT().Setenv("QCONF_TEST_SECRET", "leak")

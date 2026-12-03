@@ -180,3 +180,41 @@ var _ = Describe("Reflection-based config writers", func() {
 		})
 	})
 })
+
+var _ = Describe("writeHostConfiguration", func() {
+	str := func(s string) *string { return &s }
+
+	It("writes each list as ONE comma-joined line, so the daemons see every element", func() {
+		var b bytes.Buffer
+		Expect(writeHostConfiguration(&b, HostConfiguration{
+			Name:        "node01",
+			Mailer:      str("/bin/mail"),
+			LoadSensors: []string{"/opt/ls1", "/opt/ls2"},
+			LoginShells: []string{"sh", "bash"},
+			ExecdParams: []string{"KEEP_ACTIVE=TRUE", "S_DESCRIPTORS=4096"},
+			GidRange:    []string{"20000-20100", "30000-30100"},
+		})).To(Succeed())
+		Expect(b.String()).To(Equal("mailer /bin/mail\n" +
+			"load_sensor /opt/ls1,/opt/ls2\n" +
+			"login_shells sh,bash\n" +
+			"execd_params KEEP_ACTIVE=TRUE,S_DESCRIPTORS=4096\n" +
+			"gid_range 20000-20100,30000-30100\n"))
+	})
+
+	It("writes a configuration read back from repeated lines as one line", func() {
+		cfg := parseHostConfiguration("node01", strings.Split(
+			"#node01:\nexecd_params A=1\nexecd_params B=2\n", "\n"))
+		var b bytes.Buffer
+		Expect(writeHostConfiguration(&b, cfg)).To(Succeed())
+		Expect(b.String()).To(Equal("execd_params A=1,B=2\n"))
+	})
+
+	It("leaves out fields that are not set and appends ExtraFields", func() {
+		var b bytes.Buffer
+		Expect(writeHostConfiguration(&b, HostConfiguration{
+			Name:        "node01",
+			ExtraFields: map[string]string{"future_parameter": "v", "mailer": "collides"},
+		})).To(Succeed())
+		Expect(b.String()).To(Equal("future_parameter v\n"))
+	})
+})

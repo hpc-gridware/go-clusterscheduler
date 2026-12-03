@@ -123,7 +123,8 @@ var _ = Describe("Custom usage of a job", Ordered, Label("integration"), func() 
 			run("qconf", "-mattr", "queue", "epilog", previousEpilog, queue)
 		})
 
-		// The group also selects ioops, which qacct -j then prints twice.
+		// The group also selects ioops, a standard value, which 9.1 copies
+		// into the group.
 		config, err := qc.ShowGlobalConfiguration()
 		Expect(err).NotTo(HaveOccurred())
 		previous := *config
@@ -159,12 +160,24 @@ var _ = Describe("Custom usage of a job", Ordered, Label("integration"), func() 
 			return err
 		}, "30s", "500ms").Should(Succeed())
 
-		Expect(job.JobUsage.Custom[group]).To(Equal(map[string]float64{
-			"gotest_tokens": 5,
-			"gotest_cost":   0.42,
-			"gotest_model":  0, // not a number: qmaster accounts 0
-			"ioops":         float64(job.JobUsage.Usage.IOOps),
-		}))
+		// Two values depend on the release. gotest_model is not a number:
+		// 9.0 accounts it as 0, 9.1.8 leaves it out. ioops is a standard
+		// value the group selects: 9.1 copies it into the group, 9.0 does
+		// not. Whatever is there must be exactly that.
+		custom := job.JobUsage.Custom[group]
+		Expect(custom).To(HaveKeyWithValue("gotest_tokens", 5.0))
+		Expect(custom).To(HaveKeyWithValue("gotest_cost", 0.42))
+		for name, value := range custom {
+			switch name {
+			case "gotest_tokens", "gotest_cost":
+			case "gotest_model":
+				Expect(value).To(Equal(0.0), "a value that is not a number")
+			case "ioops":
+				Expect(value).To(Equal(float64(job.JobUsage.Usage.IOOps)))
+			default:
+				Fail("custom usage value the patterns do not select: " + name)
+			}
+		}
 		v, ok := job.JobUsage.CustomValue("gotest_tokens")
 		Expect(ok).To(BeTrue())
 		Expect(v).To(Equal(5.0))
@@ -193,14 +206,20 @@ var _ = Describe("Custom usage of a job", Ordered, Label("integration"), func() 
 		fromFile, err := accountingRecord(jobID)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(job.JobUsage.Custom).To(Equal(map[string]map[string]float64{
-			core.CustomUsageNoGroup: {
-				"gotest_tokens": 5,
-				"gotest_cost":   0.42,
-				"gotest_model":  0,
-				"ioops":         float64(fromFile.JobUsage.Usage.IOOps),
-			},
-		}))
+		// qacct -j prints the custom values of the record without their
+		// group. ioops, a standard value, is among them only where qacct
+		// prints it a second time (not on 9.1.8).
+		Expect(job.JobUsage.Custom).To(HaveLen(1))
+		printed := job.JobUsage.Custom[core.CustomUsageNoGroup]
+		recorded := fromFile.JobUsage.Custom[group]
+		for name, value := range recorded {
+			if name != "ioops" {
+				Expect(printed).To(HaveKeyWithValue(name, value))
+			}
+		}
+		for name := range printed {
+			Expect(recorded).To(HaveKey(name), "qacct -j prints a value the record does not hold")
+		}
 		Expect(job.JobUsage.Usage.IOOps).To(Equal(fromFile.JobUsage.Usage.IOOps))
 		Expect(job.JobUsage.Usage.MaxRSS).To(Equal(fromFile.JobUsage.Usage.MaxRSS))
 		Expect(job.JobUsage.Usage.WallClock).To(BeNumerically("~", fromFile.JobUsage.Usage.WallClock, 0.001))
