@@ -62,7 +62,7 @@ OCS_RUN_FLAGS = --platform=$(PLATFORM) --rm -h master \
 # when go test runs them concurrently.
 FULL_TEST_CMD = /bin/bash -c "cd $(PROJECT_DIR) && go test -p 1 ./pkg/... -v"
 
-.PHONY: build run run-privileged test test-all test-integration simulate adapter run-rest \
+.PHONY: build run run-privileged test test-all test-integration simulate \
 	run-gcs test-gcs clean
 
 build:
@@ -95,7 +95,7 @@ test: build
 		--entrypoint /bin/bash \
 		-v $(CURDIR):$(PROJECT_DIR) \
 		$(IMAGE_NAME) \
-		-c "cd $(PROJECT_DIR) && go test ./pkg/helper/... ./pkg/accounting/... ./pkg/adapter/... -v"
+		-c "cd $(PROJECT_DIR) && go test ./pkg/helper/... ./pkg/accounting/... -v"
 
 # Every package against a fresh OCS $(OCS_VERSION) cluster.
 test-all: OCS_INSTALL_DIR = installation-test-ocs-$(OCS_VERSION)
@@ -136,32 +136,6 @@ simulate: build
 			sleep 30 && \
 			./simulator run ../../cluster.json && \
 			/bin/bash"
-
-adapter: build
-	mkdir -p ./installation
-	docker run --platform=$(PLATFORM) --rm -it -h master \
-		-e OCS_VERSION=$(OCS_VERSION) \
-		-p 8282:8282 \
-		--name $(CONTAINER_NAME) \
-		-v $(CURDIR)/installation:/opt/ocs \
-		-v $(CURDIR):$(PROJECT_DIR) \
-		$(IMAGE_NAME) \
-		/bin/bash -c "cd $(PROJECT_DIR)/cmd/adapter && \
-			GOFLAGS=-buildvcs=false go build . && \
-			./adapter"
-
-run-rest: build
-	mkdir -p ./installation
-	docker run --platform=$(PLATFORM) --rm -it -h master \
-		-e OCS_VERSION=$(OCS_VERSION) \
-		-p 7070:7070 -p 9464:9464 -p 9898:9898 \
-		--name $(CONTAINER_NAME) \
-		-v $(CURDIR)/installation:/opt/ocs \
-		-v $(CURDIR):$(PROJECT_DIR) \
-		$(IMAGE_NAME) \
-		/bin/bash -c "cd $(PROJECT_DIR)/cmd/adapter && \
-			GOFLAGS=-buildvcs=false go build . && \
-			./adapter --port 9898 & exec bash"
 
 clean:
 	docker rm -f $(CONTAINER_NAME) || true
