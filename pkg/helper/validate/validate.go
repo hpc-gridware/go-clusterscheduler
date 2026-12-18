@@ -50,9 +50,10 @@
 // Enforce gate: unset (default) blocks, "warn" logs and allows, "off" disables.
 // This toggle is process-global and relaxes only the in-library wrapper checks;
 // it is a developer/operator escape hatch for a false positive. Network trust
-// boundaries (the MCP and REST handlers) call the validators directly, without
-// Enforce, so they keep rejecting dangerous input even under "off"/"warn" -- a
-// trust boundary must not be disableable by an env var.
+// boundaries (an MCP or REST handler built on this library, say) should call
+// the validators directly, without Enforce, so they keep rejecting dangerous
+// input even under "off"/"warn" -- a trust boundary must not be disableable by
+// an env var.
 package validate
 
 import (
