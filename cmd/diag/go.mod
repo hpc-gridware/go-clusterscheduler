@@ -1,6 +1,6 @@
 module github.com/hpc-gridware/go-clusterscheduler/cmd/diag
 
-go 1.26.0
+go 1.26.12
 
 toolchain go1.27.5
 

@@ -1,6 +1,6 @@
 module github.com/hpc-gridware/go-clusterscheduler/cmd/sharetree
 
-go 1.25.0
+go 1.26.12
 
 toolchain go1.27.5
 
