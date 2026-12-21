@@ -2,6 +2,8 @@ module github.com/hpc-gridware/go-clusterscheduler/examples/testexample
 
 go 1.23.1
 
+toolchain go1.27.5
+
 replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
 require (

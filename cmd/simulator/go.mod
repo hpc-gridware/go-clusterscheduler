@@ -2,6 +2,8 @@ module github.com/hpc-gridware/go-clusterscheduler/cmd/simulator
 
 go 1.25.0
 
+toolchain go1.27.5
+
 replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
 require (
