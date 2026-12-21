@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # Go module dependencies (go.mod / go.sum).
+  - package-ecosystem: gomod
+    # The root module and every sub-module (examples and cmd tools).
+    directories:
+      - /
+      - /cmd/diag
+      - /cmd/sharemon
+      - /cmd/sharetree
+      - /cmd/simulator
+      - /examples/customqacct
+      - /examples/resources
+      - /examples/testexample
+    schedule:
+      interval: weekly
+    groups:
+      gomod:
+        patterns: ['*']
+
+  # Action versions in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']

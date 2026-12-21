@@ -1,0 +1,40 @@
+name: govulncheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly scan: new advisories land without any change here.
+  schedule:
+    - cron: '0 5 * * 1' # Mondays, 05:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  # Known vulnerabilities in each module's dependencies and in the standard
+  # library of the Go release that builds it. govulncheck reports only
+  # vulnerable code that is actually reachable. Each sub-module is its own
+  # go.mod, so ./... from the root does not reach it.
+  govulncheck:
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - .
+          - cmd/diag
+          - cmd/sharemon
+          - cmd/sharetree
+          - cmd/simulator
+          - examples/customqacct
+          - examples/resources
+          - examples/testexample
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck ./...
+        working-directory: ${{ matrix.module }}
