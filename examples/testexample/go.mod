@@ -8,12 +8,11 @@ replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
 require (
 	github.com/hpc-gridware/go-clusterscheduler v0.0.0-20241027163340-55dac298d370
-	go.uber.org/zap v1.27.0
-	google.golang.org/protobuf v1.35.1
+	go.uber.org/zap v1.28.0
+	google.golang.org/protobuf v1.36.12
 )
 
 require (
-	github.com/goccy/go-json v0.10.4 // indirect
+	github.com/goccy/go-json v0.12.0 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 )

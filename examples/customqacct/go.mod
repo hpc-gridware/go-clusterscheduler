@@ -8,4 +8,4 @@ replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
 require github.com/hpc-gridware/go-clusterscheduler v0.0.0-00010101000000-000000000000
 
-require github.com/goccy/go-json v0.10.4 // indirect
+require github.com/goccy/go-json v0.12.0 // indirect
