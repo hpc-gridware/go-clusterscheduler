@@ -2,6 +2,8 @@ module github.com/hpc-gridware/go-clusterscheduler
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/goccy/go-json v0.10.4
 	github.com/onsi/ginkgo/v2 v2.23.3

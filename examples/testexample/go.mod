@@ -1,6 +1,8 @@
 module github.com/hpc-gridware/go-clusterscheduler/examples/testexample
 
-go 1.23.1
+go 1.26.0
+
+toolchain go1.27.5
 
 replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
@@ -13,4 +15,5 @@ require (
 require (
 	github.com/goccy/go-json v0.10.4 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 )
