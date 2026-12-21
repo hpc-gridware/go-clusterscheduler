@@ -1,6 +1,6 @@
 module github.com/hpc-gridware/go-clusterscheduler/cmd/diag
 
-go 1.25.0
+go 1.26.0
 
 replace github.com/hpc-gridware/go-clusterscheduler => ./../../../go-clusterscheduler
 

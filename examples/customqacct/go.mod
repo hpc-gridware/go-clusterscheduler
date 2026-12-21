@@ -1,8 +1,6 @@
 module github.com/hpc-gridware/go-clusterscheduler/examples/customqacct
 
-go 1.23.1
-
-toolchain go1.24.4
+go 1.26.0
 
 replace github.com/hpc-gridware/go-clusterscheduler => ../..
 
