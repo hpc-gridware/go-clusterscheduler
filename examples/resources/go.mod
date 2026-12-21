@@ -1,6 +1,6 @@
 module resources
 
-go 1.24.4
+go 1.26.0
 
 toolchain go1.27.5
 
